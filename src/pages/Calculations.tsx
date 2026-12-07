@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
   Boxes,
   Coins,
+  LineChart,
   ChevronRight,
   Package,
   RefreshCw,
@@ -14,11 +15,15 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
+import { useAuth } from '../context/AuthContext';
 import { formatNumber, formatRWF } from '../lib/format';
 import { useI18n } from '../i18n';
 
 /* ── Types ── */
 interface AnalyticsData {
+  shopId?: number;
+  shopName?: string;
+  shops?: { id: number; name: string }[];
   openingCash: number;
   cashBalance: number;
   stock: {
@@ -96,6 +101,9 @@ function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }
 /* ── Main Page ── */
 export function Calculations() {
   const { t } = useI18n();
+  const { isAdmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const shopIdParam = searchParams.get('shopId');
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +114,8 @@ export function Calculations() {
     else setRefreshing(true);
     setError(null);
     try {
-      const res = await fetch('/api/analytics');
+      const qs = shopIdParam ? `?shopId=${encodeURIComponent(shopIdParam)}` : '';
+      const res = await fetch(`/api/analytics${qs}`);
       if (!res.ok) throw new Error(await res.text());
       setData(await res.json());
     } catch (e) {
@@ -115,20 +124,34 @@ export function Calculations() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [shopIdParam]);
 
   useEffect(() => { load(); }, [load]);
 
   const refreshBtn = (
-    <button
-      className="btn-secondary gap-1.5"
-      onClick={() => load(true)}
-      disabled={refreshing}
-      id="calc-refresh"
-    >
-      <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-      {t('calc.refresh')}
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      {isAdmin && data?.shops && data.shops.length > 0 && (
+        <select
+          id="calc-shop-select"
+          className="input w-auto min-w-[11rem]"
+          value={data.shopId ?? ''}
+          onChange={(e) => setSearchParams({ shopId: e.target.value })}
+        >
+          {data.shops.map((sh) => (
+            <option key={sh.id} value={sh.id}>{sh.name}</option>
+          ))}
+        </select>
+      )}
+      <button
+        className="btn-secondary gap-1.5"
+        onClick={() => load(true)}
+        disabled={refreshing}
+        id="calc-refresh"
+      >
+        <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+        {t('calc.refresh')}
+      </button>
+    </div>
   );
 
   if (loading) {
@@ -177,50 +200,75 @@ export function Calculations() {
       <div className="space-y-8">
 
         {/* ══ Real money balance (cash collected) ══════════════ */}
-        <Link
-          to="/sales/history"
-          id="calc-cash-balance"
-          className="group relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 p-5 text-white shadow-lg shadow-emerald-600/25 transition hover:-translate-y-0.5 hover:shadow-xl sm:p-6"
-        >
-          <div className="pointer-events-none absolute -top-10 -right-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
-              <Wallet className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-emerald-50">{t('calc.cashTitle')}</p>
-              <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">{formatRWF(data.cashBalance)}</p>
-              <p className="mt-0.5 text-xs text-emerald-100">
-                {t('calc.cashHint')} · {t('calc.openingCashLabel')}: {formatRWF(data.openingCash)} · {t('calc.purchasesLabel')}: −{formatRWF(data.purchases.totalSpent)}
-              </p>
+        {isAdmin ? (
+          <div
+            id="calc-cash-balance"
+            className="relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 p-5 text-white shadow-lg shadow-emerald-600/25 sm:p-6"
+          >
+            <div className="pointer-events-none absolute -top-10 -right-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
+                <Wallet className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-emerald-50">
+                  {data.shopName ? `${data.shopName} · ` : ''}{t('calc.cashTitle')}
+                </p>
+                <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">{formatRWF(data.cashBalance)}</p>
+                <p className="mt-0.5 text-xs text-emerald-100">
+                  {t('calc.openingCashLabel')}: {formatRWF(data.openingCash)} · {t('calc.purchasesLabel')}: −{formatRWF(data.purchases.totalSpent)}
+                </p>
+              </div>
             </div>
           </div>
-          <ChevronRight className="h-6 w-6 shrink-0 opacity-70 transition group-hover:translate-x-1 group-hover:opacity-100" />
-        </Link>
+        ) : (
+          <Link
+            to="/sales/history"
+            id="calc-cash-balance"
+            className="group relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 p-5 text-white shadow-lg shadow-emerald-600/25 transition hover:-translate-y-0.5 hover:shadow-xl sm:p-6"
+          >
+            <div className="pointer-events-none absolute -top-10 -right-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
+                <Wallet className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-emerald-50">{t('calc.cashTitle')}</p>
+                <p className="text-3xl font-extrabold tracking-tight sm:text-4xl">{formatRWF(data.cashBalance)}</p>
+                <p className="mt-0.5 text-xs text-emerald-100">
+                  {t('calc.cashHint')} · {t('calc.openingCashLabel')}: {formatRWF(data.openingCash)} · {t('calc.purchasesLabel')}: −{formatRWF(data.purchases.totalSpent)}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-6 w-6 shrink-0 opacity-70 transition group-hover:translate-x-1 group-hover:opacity-100" />
+          </Link>
+        )}
 
         {/* ══ SECTION 1: Shop Balance ══════════════════════════ */}
         <section>
           <SectionHeader title={t('calc.balanceTitle')} subtitle={t('calc.balanceSubtitle')} />
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={`grid grid-cols-2 gap-3 ${isAdmin ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
             <KpiCard label={t('calc.stockCost')}     value={formatRWF(stock.stockCostValue)}  hint={t('calc.stockCostHint')}     icon={Wallet}       tone="violet" large />
             <KpiCard label={t('calc.stockSell')}     value={formatRWF(stock.stockSellValue)}  hint={t('calc.stockSellHint')}     icon={Coins}        tone="green"  large />
             <KpiCard label={t('calc.potentialProfit')} value={formatRWF(potentialProfit)}    hint={t('calc.potentialProfitHint')} icon={TrendingUp}  tone={potentialProfit >= 0 ? 'green' : 'red'} large />
-            <Link
-              to="/inventory"
-              id="calc-inventory-link"
-              className="card group flex flex-col justify-between gap-2 p-4 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
-            >
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                <Package className="h-5 w-5" />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{t('calc.viewInventory')}</p>
-                  <p className="text-xs text-slate-400">{t('calc.viewInventoryHint')}</p>
+            {!isAdmin && (
+              <Link
+                to="/inventory"
+                id="calc-inventory-link"
+                className="card group flex flex-col justify-between gap-2 p-4 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                  <Package className="h-5 w-5" />
                 </div>
-                <ChevronRight className="h-5 w-5 shrink-0 text-slate-400 transition group-hover:translate-x-1 group-hover:text-brand-600" />
-              </div>
-            </Link>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{t('calc.viewInventory')}</p>
+                    <p className="text-xs text-slate-400">{t('calc.viewInventoryHint')}</p>
+                  </div>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-slate-400 transition group-hover:translate-x-1 group-hover:text-brand-600" />
+                </div>
+              </Link>
+            )}
           </div>
         </section>
 
@@ -237,10 +285,24 @@ export function Calculations() {
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <KpiCard label={t('calc.totalRevenue')} value={formatRWF(sales.totalRevenue)}     hint={t('calc.totalRevenueHint')} icon={Coins}       tone="green"  large />
-              <KpiCard label={t('calc.grossProfit')}  value={formatRWF(sales.grossProfit)}      hint={t('calc.grossProfitHint')}  icon={TrendingUp}  tone={sales.grossProfit >= 0 ? 'green' : 'red'} large />
-              <Link to="/sales/history" id="calc-sales-link" className="group block transition hover:-translate-y-0.5">
-                <KpiCard label={t('calc.salesCount')} value={formatNumber(sales.salesCount)} hint={t('calc.salesCountLinkHint')} icon={ShoppingCart} tone="amber" large />
-              </Link>
+              <div className="flex flex-col gap-2">
+                <KpiCard label={t('calc.grossProfit')}  value={formatRWF(sales.grossProfit)}      hint={t('calc.grossProfitHint')}  icon={TrendingUp}  tone={sales.grossProfit >= 0 ? 'green' : 'red'} large />
+                <Link
+                  to={isAdmin && data.shopId ? `/calculations/profit-trend?shopId=${data.shopId}` : '/calculations/profit-trend'}
+                  id="calc-profit-trend-link"
+                  className="btn-secondary w-full justify-center gap-1.5 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                >
+                  <LineChart className="h-4 w-4" />
+                  {t('calc.viewTrend')}
+                </Link>
+              </div>
+              {isAdmin ? (
+                <KpiCard label={t('calc.salesCount')} value={formatNumber(sales.salesCount)} hint={t('calc.salesCountHint')} icon={ShoppingCart} tone="amber" large />
+              ) : (
+                <Link to="/sales/history" id="calc-sales-link" className="group block transition hover:-translate-y-0.5">
+                  <KpiCard label={t('calc.salesCount')} value={formatNumber(sales.salesCount)} hint={t('calc.salesCountLinkHint')} icon={ShoppingCart} tone="amber" large />
+                </Link>
+              )}
             </div>
           )}
         </section>

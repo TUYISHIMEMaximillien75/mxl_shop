@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Coins, Database, Globe, Info, PackagePlus, Trash2 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useProducts } from '../context/ProductsContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/PageHeader';
@@ -13,6 +14,7 @@ const LOCALE_LABELS: Record<Locale, string> = {
 };
 
 export function Settings() {
+  const { isAdmin } = useAuth();
   const { products, hasSamples, loadSamples, clearSamples } = useProducts();
   const toast = useToast();
   const { t, th, locale, setLocale } = useI18n();
@@ -22,8 +24,9 @@ export function Settings() {
   const [cashSaving, setCashSaving] = useState(false);
 
   useEffect(() => {
+    if (isAdmin) return;
     fetch('/api/opening-cash').then(r => r.json()).then(d => setOpeningCash(String(d.openingCash || '')));
-  }, []);
+  }, [isAdmin]);
 
   const saveOpeningCash = async () => {
     setCashSaving(true);
@@ -96,7 +99,8 @@ export function Settings() {
           </div>
         </section>
 
-        {/* Opening cash */}
+        {/* Opening cash (seller only; admin sets per-shop opening cash in Shops) */}
+        {!isAdmin && (
         <section className="card p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
@@ -116,8 +120,10 @@ export function Settings() {
             </button>
           </div>
         </section>
+        )}
 
-        {/* Sample data */}
+        {/* Sample data (seller only) */}
+        {!isAdmin && (
         <section className="card p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
@@ -154,6 +160,7 @@ export function Settings() {
             </button>
           </div>
         </section>
+        )}
 
         {/* How numbers work */}
         <section className="card p-5 sm:p-6 lg:col-span-2">

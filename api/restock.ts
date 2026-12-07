@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { requireUser, resolveShopId } from './_auth.js';
 import { ensureSchema, sql } from './_db.js';
 
 type Row = Record<string, unknown>;
@@ -18,11 +19,15 @@ function rowToItem(r: Row) {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const user = requireUser(req, res, ['seller']);
+  if (!user) return;
+  const shopId = resolveShopId(req, res, user);
+  if (!shopId) return;
   await ensureSchema();
 
   /* ── GET /api/restock → list all items ── */
   if (req.method === 'GET') {
-    const rows = await sql`SELECT * FROM restock_list ORDER BY created_at ASC`;
+    const rows = await sql`SELECT * FROM restock_list WHERE shop_id = ${shopId} ORDER BY created_at ASC`;
     return res.status(200).json(rows.map(rowToItem));
   }
 
@@ -33,7 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // POST ?action=complete → buy ticked items
     if (action === 'complete') {
       const { extraCash = 0, note = null } = (req.body ?? {}) as { extraCash?: number; note?: string };
-      const ticked = await sql`SELECT * FROM restock_list WHERE checked = TRUE`;
+      const ticked = await sql`SELECT * FROM restock_list WHERE checked = TRUE AND shop_id = ${shopId}`;
       if (ticked.length === 0) return res.status(400).json({ error: 'No items are ticked.' });
 
       // goods cost = what was actually paid for the stock items
@@ -53,27 +58,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const sp     = r.selling_price != null ? Number(r.selling_price) : price;
 
         if (pid) {
-          // Existing product: add stock, record old buy price in purchase_items (we don't overwrite buying_price;
-          // the purchase_items line stores the actual price paid this batch).
           ops.push(sql`
             UPDATE products
             SET current_quantity = current_quantity + ${qty},
                 initial_quantity = initial_quantity + ${qty}
-            WHERE id = ${pid}
+            WHERE id = ${pid} AND shop_id = ${shopId}
           `);
         } else {
-          // Brand-new product: insert it
           ops.push(sql`
-            INSERT INTO products (name, category, buying_price, selling_price, initial_quantity, current_quantity)
-            VALUES (${name}, ${cat}, ${price}, ${sp}, ${qty}, ${qty})
+            INSERT INTO products (shop_id, name, category, buying_price, selling_price, initial_quantity, current_quantity)
+            VALUES (${shopId}, ${name}, ${cat}, ${price}, ${sp}, ${qty}, ${qty})
           `);
         }
       }
 
       // Record purchase header
       ops.push(sql`
-        INSERT INTO purchases (total_rwf, note, extra_cash)
-        VALUES (${totalRwf}, ${note}, ${Number(extraCash)})
+        INSERT INTO purchases (shop_id, total_rwf, note, extra_cash)
+        VALUES (${shopId}, ${totalRwf}, ${note}, ${Number(extraCash)})
         RETURNING id
       `);
 
@@ -90,7 +92,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         let resolvedPid = pid;
         if (!resolvedPid) {
-          const rows = await sql`SELECT id FROM products WHERE name = ${name} ORDER BY created_at DESC LIMIT 1`;
+          const rows = await sql`SELECT id FROM products WHERE name = ${name} AND shop_id = ${shopId} ORDER BY created_at DESC LIMIT 1`;
           resolvedPid = rows.length ? Number(rows[0].id) : null;
         }
 
@@ -101,7 +103,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // Remove ticked items
-      await sql`DELETE FROM restock_list WHERE checked = TRUE`;
+      await sql`DELETE FROM restock_list WHERE checked = TRUE AND shop_id = ${shopId}`;
 
       return res.status(201).json({ purchaseId, totalRwf, extraCash });
     }
@@ -113,8 +115,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!name || !qty || !buyPrice) return res.status(400).json({ error: 'name, qty and buyPrice are required.' });
 
     const rows = await sql`
-      INSERT INTO restock_list (product_id, name, category, selling_price, qty, buy_price)
-      VALUES (${productId ?? null}, ${name}, ${category ?? ''}, ${sellingPrice ?? null}, ${qty}, ${buyPrice})
+      INSERT INTO restock_list (shop_id, product_id, name, category, selling_price, qty, buy_price)
+      VALUES (${shopId}, ${productId ?? null}, ${name}, ${category ?? ''}, ${sellingPrice ?? null}, ${qty}, ${buyPrice})
       RETURNING *
     `;
     return res.status(201).json(rowToItem(rows[0]));
@@ -128,15 +130,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Build partial update
     if (checked !== undefined) {
-      await sql`UPDATE restock_list SET checked = ${checked} WHERE id = ${id}`;
+      await sql`UPDATE restock_list SET checked = ${checked} WHERE id = ${id} AND shop_id = ${shopId}`;
     }
     if (qty !== undefined) {
-      await sql`UPDATE restock_list SET qty = ${qty} WHERE id = ${id}`;
+      await sql`UPDATE restock_list SET qty = ${qty} WHERE id = ${id} AND shop_id = ${shopId}`;
     }
     if (buyPrice !== undefined) {
-      await sql`UPDATE restock_list SET buy_price = ${buyPrice} WHERE id = ${id}`;
+      await sql`UPDATE restock_list SET buy_price = ${buyPrice} WHERE id = ${id} AND shop_id = ${shopId}`;
     }
-    const rows = await sql`SELECT * FROM restock_list WHERE id = ${id}`;
+    const rows = await sql`SELECT * FROM restock_list WHERE id = ${id} AND shop_id = ${shopId}`;
     if (!rows.length) return res.status(404).json({ error: 'Not found.' });
     return res.status(200).json(rowToItem(rows[0]));
   }
@@ -145,7 +147,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'DELETE') {
     const id = Number(req.query.id);
     if (!id) return res.status(400).json({ error: 'Missing id.' });
-    await sql`DELETE FROM restock_list WHERE id = ${id}`;
+    await sql`DELETE FROM restock_list WHERE id = ${id} AND shop_id = ${shopId}`;
     return res.status(200).json({ ok: true });
   }
 

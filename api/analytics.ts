@@ -1,9 +1,24 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { requireUser, resolveShopId } from './_auth.js';
 import { ensureSchema, sql } from './_db.js';
+import { getSplitBalances } from './_split.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const user = requireUser(req, res);
+  if (!user) return;
   await ensureSchema();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  let shopId = resolveShopId(req, res, user);
+  if (!shopId && user.role === 'admin') {
+    const first = await sql`SELECT id FROM shops ORDER BY id ASC LIMIT 1`;
+    shopId = first.length ? Number(first[0].id) : null;
+  }
+  if (!shopId) return res.status(404).json({ error: 'Shop not found.' });
+
+  const shopInfo = await sql`SELECT id, name, opening_cash FROM shops WHERE id = ${shopId}`;
+  if (!shopInfo.length) return res.status(404).json({ error: 'Shop not found.' });
+  const openingCash = Number(shopInfo[0].opening_cash);
 
   // ── 1. Stock snapshot from products ──────────────────────────────
   const [stockRow] = await sql`
@@ -14,6 +29,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       COALESCE(SUM(selling_price * current_quantity), 0) AS stock_sell_value,
       COALESCE(SUM(buying_price  * initial_quantity), 0) AS original_investment
     FROM products
+    WHERE shop_id = ${shopId}
   `;
 
   // ── 2. Sales totals ───────────────────────────────────────────────
@@ -26,6 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     FROM sales s
     JOIN sale_items si ON si.sale_id = s.id
     JOIN products   p  ON p.id = si.product_id
+    WHERE s.shop_id = ${shopId}
   `;
 
   // ── 3. Top 6 products by revenue ─────────────────────────────────
@@ -37,7 +54,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       SUM(si.subtotal) AS revenue,
       SUM(si.subtotal - p.buying_price * si.qty) AS profit
     FROM sale_items si
+    JOIN sales    s ON s.id = si.sale_id
     JOIN products p ON p.id = si.product_id
+    WHERE s.shop_id = ${shopId}
     GROUP BY p.id, p.name, p.category
     ORDER BY revenue DESC
     LIMIT 6
@@ -51,7 +70,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       SUM(si.subtotal) AS revenue,
       SUM(si.subtotal - p.buying_price * si.qty) AS profit
     FROM sale_items si
+    JOIN sales    s ON s.id = si.sale_id
     JOIN products p ON p.id = si.product_id
+    WHERE s.shop_id = ${shopId}
     GROUP BY p.category
     ORDER BY revenue DESC
   `;
@@ -63,7 +84,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       SUM(s.total_rwf)                              AS revenue,
       COUNT(*)                                      AS sales_count
     FROM sales s
-    WHERE s.sold_at >= NOW() - INTERVAL '14 days'
+    WHERE s.shop_id = ${shopId}
+      AND s.sold_at >= NOW() - INTERVAL '14 days'
     GROUP BY day
     ORDER BY day ASC
   `;
@@ -75,21 +97,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       COALESCE(SUM(total_rwf), 0)     AS total_spent,
       COALESCE(SUM(extra_cash), 0)    AS total_extra_cash
     FROM purchases
+    WHERE shop_id = ${shopId}
   `;
-
-  // ── 7. Opening cash ───────────────────────────────────────────────
-  const metaRows = await sql`SELECT value FROM app_meta WHERE key = 'opening_cash'`;
-  const openingCash = metaRows.length ? Number(metaRows[0].value) : 0;
 
   const totalRevenue   = Number(salesRow.total_revenue);
   const totalSpent     = Number(purchRow.total_spent);
   const totalExtraCash = Number(purchRow.total_extra_cash);
-  // Real cash balance = opening + all sales received + extra cash added − all purchases paid
-  const cashBalance = openingCash + totalRevenue + totalExtraCash - totalSpent;
+  // Seller + MXL profit shares leave the shop's cash after every sale; the Shop share stays.
+  const split = await getSplitBalances(shopId);
+  // Real cash balance = opening + all sales received + extra cash added − all purchases paid − seller/MXL shares
+  const cashBalance = openingCash + totalRevenue + totalExtraCash - totalSpent - split.reserved;
+
+  const shops = user.role === 'admin'
+    ? (await sql`SELECT id, name FROM shops ORDER BY id ASC`).map((s) => ({ id: Number(s.id), name: String(s.name) }))
+    : undefined;
 
   return res.status(200).json({
+    shopId,
+    shopName: String(shopInfo[0].name),
+    shops,
     openingCash,
     cashBalance,
+    profitSplit: split,
     stock: {
       productCount:       Number(stockRow.product_count),
       totalItems:         Number(stockRow.total_items),

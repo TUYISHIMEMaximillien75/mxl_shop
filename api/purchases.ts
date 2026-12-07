@@ -1,7 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { requireUser, resolveShopId } from './_auth.js';
 import { ensureSchema, sql } from './_db.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const user = requireUser(req, res, ['seller']);
+  if (!user) return;
+  const shopId = resolveShopId(req, res, user);
+  if (!shopId) return;
   await ensureSchema();
 
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed.' });
@@ -17,6 +22,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            ) ORDER BY pi.id) AS items
     FROM purchases p
     JOIN purchase_items pi ON pi.purchase_id = p.id
+    WHERE p.shop_id = ${shopId}
     GROUP BY p.id
     ORDER BY p.bought_at DESC
     LIMIT 100

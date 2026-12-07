@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Product, ProductInput, SalePayload, SaleRecord } from '../types';
 import { api } from '../lib/api';
+import { useAuth } from './AuthContext';
 
 interface ProductsContextValue {
   products: Product[];
@@ -21,11 +22,18 @@ const ProductsContext = createContext<ProductsContextValue | null>(null);
 
 /** Holds the product list for the whole app and talks to the API. */
 export function ProductsProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const isSeller = user?.role === 'seller';
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (!isSeller) {
+      setProducts([]);
+      setLoading(false);
+      return;
+    }
     setError(null);
     try {
       setProducts(await api.listProducts());
@@ -34,10 +42,16 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isSeller]);
 
   useEffect(() => {
+    if (!isSeller) {
+      setProducts([]);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLoading(true);
     api
       .listProducts()
       .then((list) => !cancelled && setProducts(list))
@@ -46,7 +60,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isSeller]);
 
   const addProduct = useCallback(async (input: ProductInput) => {
     const created = await api.createProduct(input);

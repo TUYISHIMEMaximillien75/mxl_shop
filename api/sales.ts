@@ -1,8 +1,13 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { ensureSchema, sql } from './_db.js';
+import { requireUser, resolveShopId } from './_auth.js';
+import { ensureSchema, getSplit, splitProfit, sql } from './_db.js';
 import type { SalePayload } from '../src/types.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const user = requireUser(req, res, ['seller']);
+  if (!user) return;
+  const shopId = resolveShopId(req, res, user);
+  if (!shopId) return;
   await ensureSchema();
 
   if (req.method === 'POST') {
@@ -21,8 +26,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Check stock availability
     const ids = body.items.map((i) => i.productId);
-    const rows = await sql`SELECT id, name, current_quantity FROM products WHERE id = ANY(${ids})`;
-    const stockMap = new Map(rows.map((r) => [Number(r.id), { name: String(r.name), stock: Number(r.current_quantity) }]));
+    const rows = await sql`SELECT id, name, current_quantity, buying_price FROM products WHERE id = ANY(${ids}) AND shop_id = ${shopId}`;
+    const stockMap = new Map(rows.map((r) => [Number(r.id), { name: String(r.name), stock: Number(r.current_quantity), buy: Number(r.buying_price) }]));
 
     for (const item of body.items) {
       const p = stockMap.get(item.productId);
@@ -35,13 +40,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Compute total
     const totalRwf = body.items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
 
+    // Profit of this sale, split Seller / MXL / Shop using the % in force right now
+    const profit = body.items.reduce(
+      (sum, i) => sum + (i.unitPrice - (stockMap.get(i.productId)?.buy ?? 0)) * i.qty,
+      0,
+    );
+    const shares = splitProfit(profit, await getSplit(shopId));
+
     // Record sale + decrement stock in a single transaction
     const results = await sql.transaction([
       // Insert sale record
-      sql`INSERT INTO sales (total_rwf, note) VALUES (${totalRwf}, ${body.note ?? null}) RETURNING id, sold_at`,
+      sql`INSERT INTO sales (shop_id, total_rwf, note, profit_rwf, seller_share, mxl_share, shop_share)
+          VALUES (${shopId}, ${totalRwf}, ${body.note ?? null}, ${profit}, ${shares.seller}, ${shares.mxl}, ${shares.shop})
+          RETURNING id, sold_at`,
       // Decrement each product's current_quantity
       ...body.items.map(
-        (i) => sql`UPDATE products SET current_quantity = current_quantity - ${i.qty} WHERE id = ${i.productId}`,
+        (i) => sql`UPDATE products SET current_quantity = current_quantity - ${i.qty} WHERE id = ${i.productId} AND shop_id = ${shopId}`,
       ),
     ]);
 
@@ -85,6 +99,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       FROM sales s
       JOIN sale_items si ON si.sale_id = s.id
       LEFT JOIN products p ON p.id = si.product_id
+      WHERE s.shop_id = ${shopId}
       GROUP BY s.id
       ORDER BY s.sold_at DESC
       LIMIT 200
