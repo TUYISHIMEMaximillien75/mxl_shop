@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { AlertCircle, Eye, EyeOff, Globe, Lock, LogIn, ShieldCheck, Store, User } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Globe, Lock, LogIn, ShieldCheck, Store, User, WifiOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useI18n, type Locale } from '../i18n';
 
@@ -11,6 +11,18 @@ export function Login() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
 
   const otherLabel: Record<Locale, string> = { en: 'RW', rw: 'EN' };
 
@@ -63,6 +75,13 @@ export function Login() {
         >
           <h2 className="text-xl font-bold text-slate-900">{t('auth.title')}</h2>
           <p className="mt-1 text-sm text-slate-500">{t('auth.subtitle')}</p>
+
+          {!online && (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('offline.loginHint')}</span>
+            </div>
+          )}
 
           <label className="mt-6 block text-sm font-medium text-slate-700" htmlFor="login-username">
             {t('auth.username')}

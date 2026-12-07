@@ -62,6 +62,14 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
     };
   }, [isSeller]);
 
+  useEffect(() => {
+    const onSynced = () => {
+      if (isSeller) void refresh();
+    };
+    window.addEventListener('mxl-synced', onSynced);
+    return () => window.removeEventListener('mxl-synced', onSynced);
+  }, [isSeller, refresh]);
+
   const addProduct = useCallback(async (input: ProductInput) => {
     const created = await api.createProduct(input);
     setProducts((prev) => [created, ...prev]);
