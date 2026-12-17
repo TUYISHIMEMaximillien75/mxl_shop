@@ -1,0 +1,73 @@
+name: Build & Deploy to Hetzner
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build PWA & server
+        run: npm run build:all
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Hetzner via SSH
+        env:
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+          HETZNER_USER: ${{ secrets.HETZNER_USER }}
+          HETZNER_PORT: ${{ secrets.HETZNER_PORT }}
+          HETZNER_SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          HETZNER_APP_DIR: ${{ secrets.HETZNER_APP_DIR }}
+        run: |
+          if [ -z "$HETZNER_HOST" ] || [ -z "$HETZNER_USER" ] || [ -z "$HETZNER_SSH_KEY" ]; then
+            echo "Hetzner SSH secrets not configured yet (HETZNER_HOST, HETZNER_USER, HETZNER_SSH_KEY). Skipping deploy."
+            exit 0
+          fi
+
+          APP_DIR="${HETZNER_APP_DIR:-/var/www/mxl-shops}"
+          SSH_PORT="${HETZNER_PORT:-22}"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$SSH_PORT" -H "$HETZNER_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$HETZNER_USER@$HETZNER_HOST" bash -s -- "$APP_DIR" <<'REMOTE'
+          set -euo pipefail
+          APP_DIR="$1"
+          export PATH="$HOME/.nvm/versions/node/$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | tail -n 1)/bin:/usr/local/bin:$PATH"
+          cd "$APP_DIR"
+          git fetch origin main
+          git reset --hard origin/main
+          npm ci
+          npm run build:all
+          if command -v pm2 >/dev/null 2>&1; then
+            pm2 restart mxl-shops --update-env || pm2 start dist-server/server.js --name mxl-shops
+            pm2 save
+          elif command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q mxl-shops.service; then
+            sudo systemctl restart mxl-shops
+          else
+            echo "Neither pm2 nor mxl-shops.service found. Start manually with: npm start"
+            exit 1
+          fi
+          REMOTE
