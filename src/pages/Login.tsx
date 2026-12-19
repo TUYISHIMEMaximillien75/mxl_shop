@@ -1,5 +1,6 @@
 import { AlertCircle, Eye, EyeOff, Globe, Lock, LogIn, ShieldCheck, Store, User, WifiOff } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { InstallAppButton } from '../components/InstallAppButton';
 import { useAuth } from '../context/AuthContext';
 import { useI18n, type Locale } from '../i18n';
 
@@ -48,16 +49,19 @@ export function Login() {
       <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-brand-500/30 blur-3xl" />
       <div className="pointer-events-none absolute -right-24 -bottom-32 h-96 w-96 rounded-full bg-emerald-400/20 blur-3xl" />
 
-      <button
-        id="login-lang-toggle"
-        type="button"
-        onClick={() => setLocale(locale === 'en' ? 'rw' : 'en')}
-        aria-label={t('app.language')}
-        className="absolute top-4 right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20"
-      >
-        <Globe className="h-3.5 w-3.5" />
-        {otherLabel[locale]}
-      </button>
+      <div className="absolute top-4 right-4 flex items-center gap-2">
+        <InstallAppButton id="login-install-app" variant="login" />
+        <button
+          id="login-lang-toggle"
+          type="button"
+          onClick={() => setLocale(locale === 'en' ? 'rw' : 'en')}
+          aria-label={t('app.language')}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20"
+        >
+          <Globe className="h-3.5 w-3.5" />
+          {otherLabel[locale]}
+        </button>
+      </div>
 
       <main className="relative w-full max-w-md">
         <div className="mb-6 flex flex-col items-center text-center text-white">

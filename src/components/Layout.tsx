@@ -4,6 +4,7 @@ import { AlertTriangle, CloudOff, Globe, LogOut, Menu, RefreshCw, Store, Trash2,
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { discardOutboxItem, subscribeSyncStatus, syncOutbox, type SyncStatus } from '../lib/offlineSync';
+import { InstallAppButton } from './InstallAppButton';
 import { Sidebar } from './Sidebar';
 import { useI18n, type Locale } from '../i18n';
 
@@ -95,6 +96,9 @@ export function Layout() {
               <span className="hidden sm:inline">{t('offline.online')}</span>
             </span>
           )}
+
+          {/* Install App button (shown on mobile or when browser offers PWA install) */}
+          <InstallAppButton id="header-install-app" variant="header" />
 
           {/* Language toggle — always visible */}
           <button
