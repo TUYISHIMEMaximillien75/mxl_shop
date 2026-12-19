@@ -58,7 +58,9 @@ function normalizeApiPath(input: RequestInfo | URL): string | null {
 }
 
 export async function getSyncStatus(): Promise<SyncStatus> {
-  const items = await getOutbox();
+  const user = await getCachedSession();
+  const allItems = await getOutbox();
+  const items = user ? allItems.filter((i) => i.userId === user.id) : [];
   return {
     online: navigator.onLine,
     syncing,
@@ -150,7 +152,11 @@ export async function syncOutbox(force = false): Promise<void> {
 
   syncPromise = (async () => {
     const user = await getCachedSession();
-    const items = await getOutbox();
+    if (!user) {
+      await emitStatus();
+      return;
+    }
+    const items = (await getOutbox()).filter((i) => i.userId === user.id);
     if (!items.length) {
       needsReauth = false;
       await emitStatus();
@@ -165,7 +171,6 @@ export async function syncOutbox(force = false): Promise<void> {
 
     for (const item of items) {
       if (item.error && !force) continue;
-      if (user && item.userId !== user.id) continue;
 
       const targetUrl = mapUrlId(item.url, idMap);
       const targetBody = mapBodyIds(item.body, idMap);
