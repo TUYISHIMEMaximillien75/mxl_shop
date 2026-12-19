@@ -85,7 +85,8 @@ export function getSessionUser(req: VercelRequest): SessionUser | null {
 }
 
 function isSecure(req: VercelRequest): boolean {
-  return req.headers['x-forwarded-proto'] === 'https';
+  const proto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
 }
 
 export function setSessionCookie(req: VercelRequest, res: VercelResponse, user: SessionUser) {

@@ -196,8 +196,22 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   res.end('App build missing. Run `npm run build:all` first.');
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`MXL shops listening on http://${HOST}:${PORT}`);
+async function boot() {
+  if (!process.env.AUTH_SECRET) {
+    console.warn('[warn] AUTH_SECRET is not set in .env; set a strong random secret for production.');
+  }
+  // Import dynamically after loadDotEnv() so DATABASE_URL is available in process.env.
+  const { ensureSchema } = await import('./api/_db.js');
+  // Run database schema setup & migrations at controlled startup before accepting traffic.
+  await ensureSchema();
+  server.listen(PORT, HOST, () => {
+    console.log(`MXL shops listening on http://${HOST}:${PORT}`);
+  });
+}
+
+boot().catch((err) => {
+  console.error('[fatal] Failed to initialize database schema at startup:', err);
+  process.exit(1);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
