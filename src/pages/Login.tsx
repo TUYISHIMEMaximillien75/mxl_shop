@@ -49,19 +49,16 @@ export function Login() {
       <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-brand-500/30 blur-3xl" />
       <div className="pointer-events-none absolute -right-24 -bottom-32 h-96 w-96 rounded-full bg-emerald-400/20 blur-3xl" />
 
-      <div className="absolute top-4 right-4 flex items-center gap-2">
-        <InstallAppButton id="login-install-app" variant="login" />
-        <button
-          id="login-lang-toggle"
-          type="button"
-          onClick={() => setLocale(locale === 'en' ? 'rw' : 'en')}
-          aria-label={t('app.language')}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20"
-        >
-          <Globe className="h-3.5 w-3.5" />
-          {otherLabel[locale]}
-        </button>
-      </div>
+      <button
+        id="login-lang-toggle"
+        type="button"
+        onClick={() => setLocale(locale === 'en' ? 'rw' : 'en')}
+        aria-label={t('app.language')}
+        className="absolute top-4 right-4 inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20"
+      >
+        <Globe className="h-3.5 w-3.5" />
+        {otherLabel[locale]}
+      </button>
 
       <main className="relative w-full max-w-md">
         <div className="mb-6 flex flex-col items-center text-center text-white">
@@ -139,6 +136,10 @@ export function Login() {
             <ShieldCheck className="h-3.5 w-3.5" />
             {t('auth.roles')}
           </p>
+
+          <div className="mt-4 border-t border-slate-100 pt-4">
+            <InstallAppButton id="login-install-app" variant="login" alwaysShow />
+          </div>
         </form>
       </main>
     </div>

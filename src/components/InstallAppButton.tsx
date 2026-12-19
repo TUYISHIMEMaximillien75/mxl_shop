@@ -7,14 +7,15 @@ import { usePwaInstall } from '../lib/pwaInstall';
 interface InstallAppButtonProps {
   id?: string;
   variant?: 'header' | 'login';
+  alwaysShow?: boolean;
 }
 
-export function InstallAppButton({ id = 'install-app-btn', variant = 'header' }: InstallAppButtonProps) {
+export function InstallAppButton({ id = 'install-app-btn', variant = 'header', alwaysShow = false }: InstallAppButtonProps) {
   const { t } = useI18n();
-  const { showButton, isIos, triggerInstall } = usePwaInstall();
+  const { showButton, installed, isIos, triggerInstall } = usePwaInstall();
   const [guideOpen, setGuideOpen] = useState(false);
 
-  if (!showButton) return null;
+  if (installed || (!alwaysShow && !showButton)) return null;
 
   const onClick = async () => {
     const result = await triggerInstall();
@@ -23,8 +24,8 @@ export function InstallAppButton({ id = 'install-app-btn', variant = 'header' }:
 
   const cls =
     variant === 'login'
-      ? 'inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/25'
-      : 'inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-800 transition hover:bg-brand-100';
+      ? 'inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-800 transition hover:bg-brand-100'
+      : 'inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-800 transition hover:bg-brand-100';
 
   return (
     <>
