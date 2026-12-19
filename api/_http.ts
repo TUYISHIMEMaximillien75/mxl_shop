@@ -11,7 +11,10 @@ export function withErrors(handler: (req: VercelRequest, res: VercelResponse) =>
     try {
       await handler(req, res);
     } catch (err) {
-      console.error('[api] error:', err);
+      const msg = (err instanceof Error ? err.message : String(err))
+        .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[redacted-db-url]')
+        .replace(/(password|secret|token)=[^\s&'"]+/gi, '$1=[redacted]');
+      console.error('[api] error:', msg);
       sendError(res, 500, 'Something went wrong on the server. Please try again.');
     }
   };

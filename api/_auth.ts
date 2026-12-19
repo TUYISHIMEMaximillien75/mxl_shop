@@ -14,9 +14,13 @@ export interface SessionUser {
 const COOKIE = 'mxl_session';
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 
-/** Signing secret. Set AUTH_SECRET in production; falls back to a key derived from DATABASE_URL. */
+/** Signing secret. AUTH_SECRET is required in production; falls back in local dev only. */
 function secret(): string {
-  return process.env.AUTH_SECRET || `mxl-shops::${process.env.DATABASE_URL ?? 'dev'}`;
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_SECRET is not set. Configure AUTH_SECRET in production.');
+  }
+  return `mxl-shops-dev::${process.env.DATABASE_URL ?? 'local'}`;
 }
 
 /* ── Passwords (scrypt, per-user salt) ── */
@@ -86,7 +90,7 @@ export function getSessionUser(req: VercelRequest): SessionUser | null {
 
 function isSecure(req: VercelRequest): boolean {
   const proto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
-  return proto === 'https';
+  return proto === 'https' || String(req.headers['x-forwarded-ssl'] ?? '').toLowerCase() === 'on';
 }
 
 export function setSessionCookie(req: VercelRequest, res: VercelResponse, user: SessionUser) {

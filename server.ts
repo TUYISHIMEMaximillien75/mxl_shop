@@ -33,8 +33,16 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 const DIST_DIR = join(ROOT_DIR, 'dist');
 const API_DIR = join(__dirname, 'api');
 const PORT = Number(process.env.PORT || 3100);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+
+/** Strip connection URLs or credential strings from logged/returned error messages. */
+function safeErrorMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  return msg
+    .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[redacted-db-url]')
+    .replace(/(password|secret|token)=[^\s&'"]+/gi, '$1=[redacted]');
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -152,12 +160,13 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       await handler(vreq, vres);
       if (!res.writableEnded) res.end();
     } catch (err) {
-      console.error('[server api]', pathname, err);
+      const safeMsg = safeErrorMessage(err);
+      console.error('[server api]', pathname, safeMsg);
       if (!res.headersSent) {
         res.statusCode = 500;
         res.setHeader('Content-Type', 'application/json');
       }
-      if (!res.writableEnded) res.end(JSON.stringify({ error: (err as Error).message || 'Internal server error' }));
+      if (!res.writableEnded) res.end(JSON.stringify({ error: safeMsg || 'Internal server error' }));
     }
     return;
   }
@@ -198,7 +207,10 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
 async function boot() {
   if (!process.env.AUTH_SECRET) {
-    console.warn('[warn] AUTH_SECRET is not set in .env; set a strong random secret for production.');
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('AUTH_SECRET is required when NODE_ENV=production.');
+    }
+    console.warn('[warn] AUTH_SECRET is not set in .env; using development fallback secret.');
   }
   // Import dynamically after loadDotEnv() so DATABASE_URL is available in process.env.
   const { ensureSchema } = await import('./api/_db.js');
@@ -210,7 +222,7 @@ async function boot() {
 }
 
 boot().catch((err) => {
-  console.error('[fatal] Failed to initialize database schema at startup:', err);
+  console.error('[fatal] Startup failed:', safeErrorMessage(err));
   process.exit(1);
 });
 

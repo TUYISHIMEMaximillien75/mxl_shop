@@ -5,7 +5,7 @@ import { hashPassword } from './_auth.js';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
-  throw new Error('DATABASE_URL is not set. Add it to .env (local) or Vercel project settings.');
+  throw new Error('DATABASE_URL is not set. Add it to .env (local) or Coolify environment variables.');
 }
 
 /** Neon HTTP client – works well in serverless functions. */
@@ -120,21 +120,30 @@ async function setup() {
   // Ensure at least one default shop exists and preserve legacy app_meta settings
   let shopRows = await sql`SELECT id FROM shops ORDER BY id ASC LIMIT 1`;
   if (shopRows.length === 0) {
-    const ocRow = await sql`SELECT value FROM app_meta WHERE key = 'opening_cash'`;
-    const spRow = await sql`SELECT value FROM app_meta WHERE key = 'profit_split'`;
-    const openingCash = ocRow.length ? Number(ocRow[0].value) || 0 : 0;
-    let pct = DEFAULT_SPLIT;
-    if (spRow.length) {
-      try {
-        const parsed = JSON.parse(String(spRow[0].value)) as SplitPct;
-        if (Math.abs(parsed.seller + parsed.mxl + parsed.shop - 100) < 0.001) pct = parsed;
-      } catch {/* keep default */}
-    }
-    shopRows = await sql`
-      INSERT INTO shops (name, location, opening_cash, seller_pct, mxl_pct, shop_pct)
-      VALUES ('Main Shop', '', ${openingCash}, ${pct.seller}, ${pct.mxl}, ${pct.shop})
-      RETURNING id
+    const claimed = await sql`
+      INSERT INTO app_meta (key, value) VALUES ('initial_shop_seeded', 'true')
+      ON CONFLICT (key) DO NOTHING
+      RETURNING key
     `;
+    if (claimed.length > 0) {
+      const ocRow = await sql`SELECT value FROM app_meta WHERE key = 'opening_cash'`;
+      const spRow = await sql`SELECT value FROM app_meta WHERE key = 'profit_split'`;
+      const openingCash = ocRow.length ? Number(ocRow[0].value) || 0 : 0;
+      let pct = DEFAULT_SPLIT;
+      if (spRow.length) {
+        try {
+          const parsed = JSON.parse(String(spRow[0].value)) as SplitPct;
+          if (Math.abs(parsed.seller + parsed.mxl + parsed.shop - 100) < 0.001) pct = parsed;
+        } catch {/* keep default */}
+      }
+      shopRows = await sql`
+        INSERT INTO shops (name, location, opening_cash, seller_pct, mxl_pct, shop_pct)
+        VALUES ('Main Shop', '', ${openingCash}, ${pct.seller}, ${pct.mxl}, ${pct.shop})
+        RETURNING id
+      `;
+    } else {
+      shopRows = await sql`SELECT id FROM shops ORDER BY id ASC LIMIT 1`;
+    }
   }
   const defaultShopId = Number(shopRows[0].id);
 
@@ -153,11 +162,18 @@ async function setup() {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL`;
   const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM users`;
   if (Number(n) === 0) {
+    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD?.trim();
+    const sellerPassword = process.env.INITIAL_SELLER_PASSWORD?.trim();
+    if (!adminPassword || !sellerPassword) {
+      throw new Error(
+        'Initial account setup required: set INITIAL_ADMIN_PASSWORD and INITIAL_SELLER_PASSWORD environment variables for first-time initialization.',
+      );
+    }
     await sql`INSERT INTO users (username, display_name, role, password_hash, shop_id)
-              VALUES ('admin', 'Admin', 'admin', ${hashPassword('123456')}, NULL)
+              VALUES ('admin', 'Admin', 'admin', ${hashPassword(adminPassword)}, NULL)
               ON CONFLICT (username) DO NOTHING`;
     await sql`INSERT INTO users (username, display_name, role, password_hash, shop_id)
-              VALUES ('Sarah', 'Sarah', 'seller', ${hashPassword('123456')}, ${defaultShopId})
+              VALUES ('Sarah', 'Sarah', 'seller', ${hashPassword(sellerPassword)}, ${defaultShopId})
               ON CONFLICT (username) DO NOTHING`;
   }
 
